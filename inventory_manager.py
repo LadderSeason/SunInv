@@ -23,6 +23,16 @@ class InventoryManager:
             raise Exception("Quantity must be a valid number")
         except Exception as e:
             raise Exception(f"Error updating quantity: {str(e)}")
+            
+    def add_to_counting(self, item_number, quantity):
+        try:
+            quantity = int(quantity)
+            self.db.add_to_counting(item_number, quantity)
+            return True
+        except ValueError:
+            raise Exception("Quantity must be a valid number")
+        except Exception as e:
+            raise Exception(f"Error adding to counting: {str(e)}")
 
     def lookup_barcode(self, barcode):
         return self.db.get_item_by_barcode(barcode)
@@ -31,14 +41,33 @@ class InventoryManager:
         inventory = self.db.get_inventory()
         value_data = self.db.get_inventory_value()
         
-        report = {
-            'total_items': len(inventory),
-            'total_value': value_data['total_value'].iloc[0],
-            'potential_profit': value_data['potential_profit'].iloc[0],
-            'last_updated': inventory['last_updated'].max()
-        }
+        # Handle case where inventory is empty
+        if inventory.empty or value_data['total_value'].iloc[0] is None:
+            report = {
+                'total_items': 0,
+                'total_value': 0.0,
+                'potential_profit': 0.0,
+                'last_updated': datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+            }
+        else:
+            report = {
+                'total_items': len(inventory),
+                'total_value': value_data['total_value'].iloc[0],
+                'potential_profit': value_data['potential_profit'].iloc[0],
+                'last_updated': inventory['last_updated'].max()
+            }
         
         return report
 
     def get_counting_history(self):
         return self.db.get_counting_history()
+        
+    def get_counting_not_finalized(self):
+        return self.db.get_counting_not_finalized()
+        
+    def merge_counting_to_inventory(self):
+        try:
+            count = self.db.merge_counting_to_inventory()
+            return count
+        except Exception as e:
+            raise Exception(f"Error merging counting to inventory: {str(e)}")

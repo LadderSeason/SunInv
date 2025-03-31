@@ -22,7 +22,8 @@ class Database:
                 upc TEXT,
                 ean TEXT,
                 dealer_bar_code TEXT,
-                last_updated TIMESTAMP
+                last_updated TIMESTAMP,
+                add_date TIMESTAMP
             )
         ''')
 
@@ -32,6 +33,7 @@ class Database:
                 item_number TEXT,
                 quantity INTEGER,
                 count_date TIMESTAMP,
+                finalized INTEGER DEFAULT 0,
                 FOREIGN KEY (item_number) REFERENCES inventory (item_number)
             )
         ''')
@@ -40,15 +42,87 @@ class Database:
 
     def import_csv(self, csv_data):
         df = pd.read_csv(csv_data)
-        df['last_updated'] = datetime.now()
         
-        df.to_sql('inventory', self.conn, if_exists='replace', index=False)
+        # Map CSV column names to database column names
+        column_mapping = {
+            'Item Number': 'item_number',
+            'Description': 'description',
+            'Qty': 'quantity',
+            'U/M': 'unit',
+            'Regular Price': 'regular_price',
+            'NetPrice': 'net_price',
+            'NetAmount': 'net_amount',
+            'LabelPrice': 'label_price',
+            'MSRP': 'msrp',
+            'UPC': 'upc',
+            'EAN': 'ean',
+            'Dealer Bar Code': 'dealer_bar_code'
+        }
+        
+        # Rename columns based on mapping
+        df_columns = df.columns.tolist()
+        for original, new in column_mapping.items():
+            if original in df_columns:
+                df.rename(columns={original: new}, inplace=True)
+        
+        # Add timestamps for tracking
+        current_time = datetime.now()
+        df['last_updated'] = current_time
+        
+        # For new entries, add add_date
+        existing_items = self.get_inventory()
+        existing_item_numbers = existing_items['item_number'].tolist() if not existing_items.empty else []
+        
+        def assign_add_date(row):
+            if row['item_number'] in existing_item_numbers:
+                # Get existing add_date if available
+                existing_row = existing_items[existing_items['item_number'] == row['item_number']]
+                if not existing_row.empty and 'add_date' in existing_row.columns and pd.notna(existing_row['add_date'].iloc[0]):
+                    return existing_row['add_date'].iloc[0]
+                else:
+                    return current_time
+            else:
+                return current_time
+        
+        df['add_date'] = df.apply(assign_add_date, axis=1)
+        
+        # Convert empty strings to None for numeric fields
+        numeric_cols = ['quantity', 'regular_price', 'net_price', 'net_amount', 'label_price', 'msrp']
+        for col in numeric_cols:
+            if col in df.columns:
+                df[col] = pd.to_numeric(df[col], errors='coerce')
+        
+        # Save to database, preserving existing add_date values for existing items
+        if not existing_items.empty:
+            # Create temporary table with new data
+            df.to_sql('temp_inventory', self.conn, if_exists='replace', index=False)
+            
+            # Use SQL to merge data, preserving add_date for existing items
+            self.conn.execute('''
+                INSERT OR REPLACE INTO inventory 
+                    (item_number, description, quantity, unit, regular_price, 
+                     net_price, net_amount, label_price, msrp, upc, ean, 
+                     dealer_bar_code, last_updated, add_date)
+                SELECT 
+                    t.item_number, t.description, t.quantity, t.unit, t.regular_price, 
+                    t.net_price, t.net_amount, t.label_price, t.msrp, t.upc, t.ean, 
+                    t.dealer_bar_code, t.last_updated, t.add_date
+                FROM temp_inventory t
+            ''')
+            
+            # Drop temporary table
+            self.conn.execute('DROP TABLE temp_inventory')
+            self.conn.commit()
+        else:
+            # If no existing data, directly write to inventory table
+            df.to_sql('inventory', self.conn, if_exists='replace', index=False)
+            
         return len(df)
 
     def get_inventory(self, search_term=None):
         query = "SELECT * FROM inventory"
         if search_term:
-            query += f" WHERE item_number LIKE '%{search_term}%' OR description LIKE '%{search_term}%' OR upc LIKE '%{search_term}%'"
+            query += f" WHERE item_number LIKE '%{search_term}%' OR description LIKE '%{search_term}%' OR upc LIKE '%{search_term}%' OR ean LIKE '%{search_term}%' OR dealer_bar_code LIKE '%{search_term}%'"
         
         return pd.read_sql_query(query, self.conn)
 
@@ -60,11 +134,70 @@ class Database:
         ''', (quantity, datetime.now(), item_number))
         
         self.conn.execute('''
-            INSERT INTO counting (item_number, quantity, count_date)
-            VALUES (?, ?, ?)
+            INSERT INTO counting (item_number, quantity, count_date, finalized)
+            VALUES (?, ?, ?, 1)
         ''', (item_number, quantity, datetime.now()))
         
         self.conn.commit()
+
+    def add_to_counting(self, item_number, quantity):
+        # Check if item already exists in counting table and not finalized
+        existing = self.conn.execute('''
+            SELECT id FROM counting 
+            WHERE item_number = ? AND finalized = 0
+        ''', (item_number,)).fetchone()
+        
+        if existing:
+            # Update existing record
+            self.conn.execute('''
+                UPDATE counting 
+                SET quantity = ?, count_date = ?
+                WHERE item_number = ? AND finalized = 0
+            ''', (quantity, datetime.now(), item_number))
+        else:
+            # Insert new record
+            self.conn.execute('''
+                INSERT INTO counting (item_number, quantity, count_date, finalized)
+                VALUES (?, ?, ?, 0)
+            ''', (item_number, quantity, datetime.now()))
+        
+        self.conn.commit()
+
+    def get_counting_not_finalized(self):
+        return pd.read_sql_query('''
+            SELECT c.*, i.description, i.quantity as current_quantity 
+            FROM counting c
+            JOIN inventory i ON c.item_number = i.item_number
+            WHERE c.finalized = 0
+            ORDER BY c.count_date DESC
+        ''', self.conn)
+
+    def merge_counting_to_inventory(self):
+        # Get all unfinalized counting records
+        counting_records = self.conn.execute('''
+            SELECT item_number, quantity FROM counting WHERE finalized = 0
+        ''').fetchall()
+        
+        count = 0
+        for item_number, quantity in counting_records:
+            # Update inventory
+            self.conn.execute('''
+                UPDATE inventory 
+                SET quantity = ?, last_updated = ?
+                WHERE item_number = ?
+            ''', (quantity, datetime.now(), item_number))
+            
+            # Mark as finalized
+            self.conn.execute('''
+                UPDATE counting 
+                SET finalized = 1
+                WHERE item_number = ? AND finalized = 0
+            ''', (item_number,))
+            
+            count += 1
+        
+        self.conn.commit()
+        return count
 
     def get_item_by_barcode(self, barcode):
         query = "SELECT * FROM inventory WHERE upc = ? OR ean = ? OR dealer_bar_code = ?"
@@ -83,5 +216,44 @@ class Database:
             SELECT c.*, i.description 
             FROM counting c
             JOIN inventory i ON c.item_number = i.item_number
+            WHERE c.finalized = 1
             ORDER BY count_date DESC
         ''', self.conn)
+        
+    def get_current_year_items(self):
+        current_year = datetime.now().year
+        start_date = f"{current_year}-01-01 00:00:00"
+        end_date = f"{current_year}-12-31 23:59:59"
+        
+        query = f"""
+            SELECT 
+                item_number, 
+                description, 
+                quantity, 
+                unit,
+                regular_price, 
+                net_price,
+                quantity * net_price as total_cost,
+                quantity * regular_price as total_retail,
+                add_date
+            FROM inventory 
+            WHERE add_date BETWEEN '{start_date}' AND '{end_date}'
+        """
+        
+        items = pd.read_sql_query(query, self.conn)
+        
+        if items.empty:
+            total_cost = 0
+            total_retail = 0
+            total_items = 0
+        else:
+            total_cost = items['total_cost'].sum()
+            total_retail = items['total_retail'].sum()
+            total_items = len(items)
+        
+        return {
+            'items': items,
+            'total_cost': total_cost,
+            'total_retail_value': total_retail,
+            'total_items': total_items
+        }

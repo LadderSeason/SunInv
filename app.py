@@ -4,6 +4,7 @@ from database import Database
 from inventory_manager import InventoryManager
 from reports import ReportGenerator
 import io
+from datetime import datetime
 
 # Initialize database and managers
 db = Database()
@@ -21,73 +22,158 @@ page = st.sidebar.selectbox(
 if page == "Inventory":
     st.title("Inventory Management")
     
-    # CSV Import
-    uploaded_file = st.file_uploader("Import Inventory CSV", type=['csv'])
-    if uploaded_file is not None:
-        try:
-            count = inventory_manager.process_csv_import(uploaded_file)
-            st.success(f"Successfully imported {count} items")
-        except Exception as e:
-            st.error(f"Error importing CSV: {str(e)}")
-
-    # Search and Display
-    search_term = st.text_input("Search inventory (Item #, Description, or Barcode)")
-    inventory_data = inventory_manager.search_inventory(search_term)
+    tab1, tab2 = st.tabs(["View/Search Inventory", "Add/Import Inventory"])
     
-    st.dataframe(
-        inventory_data,
-        column_config={
-            "item_number": "Item Number",
-            "description": "Description",
-            "quantity": "Quantity",
-            "regular_price": st.column_config.NumberColumn("Regular Price", format="$%.2f"),
-            "net_price": st.column_config.NumberColumn("Net Price", format="$%.2f"),
-            "last_updated": "Last Updated"
-        },
-        hide_index=True
-    )
+    with tab1:
+        # Search and Display
+        search_term = st.text_input("Search inventory (Item #, Description, or Barcode)")
+        inventory_data = inventory_manager.search_inventory(search_term)
+        
+        st.dataframe(
+            inventory_data,
+            column_config={
+                "item_number": "Item Number",
+                "description": "Description",
+                "quantity": "Quantity",
+                "unit": "Unit",
+                "regular_price": st.column_config.NumberColumn("Regular Price", format="$%.2f"),
+                "net_price": st.column_config.NumberColumn("Net Price", format="$%.2f"),
+                "net_amount": st.column_config.NumberColumn("Net Amount", format="$%.2f"),
+                "label_price": st.column_config.NumberColumn("Label Price", format="$%.2f"),
+                "msrp": st.column_config.NumberColumn("MSRP", format="$%.2f"),
+                "upc": "UPC",
+                "ean": "EAN",
+                "dealer_bar_code": "Dealer Bar Code",
+                "last_updated": "Last Updated"
+            },
+            hide_index=True,
+            use_container_width=True
+        )
+    
+    with tab2:
+        import_option = st.radio("Choose import method:", ["CSV File Upload", "Direct Data Paste"])
+        
+        if import_option == "CSV File Upload":
+            uploaded_file = st.file_uploader("Import Inventory CSV", type=['csv'])
+            if uploaded_file is not None:
+                try:
+                    count = inventory_manager.process_csv_import(uploaded_file)
+                    st.success(f"Successfully imported {count} items")
+                except Exception as e:
+                    st.error(f"Error importing CSV: {str(e)}")
+        else:
+            st.write("Paste your inventory data below (CSV format with headers):")
+            pasted_data = st.text_area("", height=300, 
+                placeholder="Item Number,Description,Qty,U/M,Regular Price,NetPrice,NetAmount,LabelPrice,MSRP,UPC,EAN,Dealer Bar Code\n11133-08-20,\"Kenda, Kwest K193, Tire, 20''x1.50, Wire, Clincher, 60TPI, Black\",,Each,19.49,19.49,19.49,,33.99,47853643138,,")
+            
+            if st.button("Import Pasted Data"):
+                if pasted_data:
+                    try:
+                        # Convert pasted data to StringIO to simulate a file
+                        pasted_file = io.StringIO(pasted_data)
+                        count = inventory_manager.process_csv_import(pasted_file)
+                        st.success(f"Successfully imported {count} items")
+                    except Exception as e:
+                        st.error(f"Error importing data: {str(e)}")
+                else:
+                    st.warning("Please paste data before importing")
 
 elif page == "Counting":
     st.title("Inventory Counting")
     
-    col1, col2 = st.columns(2)
+    tab1, tab2 = st.tabs(["Scan & Count", "Review & Finalize"])
     
-    with col1:
-        barcode = st.text_input("Scan or enter barcode")
-        if barcode:
-            item = inventory_manager.lookup_barcode(barcode)
-            if not item.empty:
-                st.write("Item found:", item['description'].iloc[0])
-                quantity = st.number_input("Enter quantity", min_value=0)
-                if st.button("Update Quantity"):
-                    try:
-                        inventory_manager.update_item_quantity(item['item_number'].iloc[0], quantity)
-                        st.success("Quantity updated successfully")
-                    except Exception as e:
-                        st.error(str(e))
+    with tab1:
+        col1, col2 = st.columns(2)
+        
+        with col1:
+            lookup_method = st.radio("Search by:", ["Barcode", "Item Number"])
+            
+            if lookup_method == "Barcode":
+                barcode = st.text_input("Scan or enter barcode")
+                if barcode:
+                    item = inventory_manager.lookup_barcode(barcode)
+                    if not item.empty:
+                        st.write("Item found:", item['description'].iloc[0])
+                        st.write(f"Current Quantity: {item['quantity'].iloc[0]}")
+                        st.write(f"Unit: {item['unit'].iloc[0]}")
+                        new_quantity = st.number_input("Enter new quantity", min_value=0, value=int(item['quantity'].iloc[0]) if not pd.isna(item['quantity'].iloc[0]) else 0)
+                        if st.button("Add to Counting Table"):
+                            try:
+                                inventory_manager.add_to_counting(item['item_number'].iloc[0], new_quantity)
+                                st.success("Item added to counting table")
+                            except Exception as e:
+                                st.error(str(e))
+                    else:
+                        st.error("Item not found")
             else:
-                st.error("Item not found")
+                item_number = st.text_input("Enter item number")
+                if item_number:
+                    item = inventory_manager.search_inventory(item_number)
+                    if not item.empty:
+                        st.write("Item found:", item['description'].iloc[0])
+                        st.write(f"Current Quantity: {item['quantity'].iloc[0]}")
+                        st.write(f"Unit: {item['unit'].iloc[0]}")
+                        new_quantity = st.number_input("Enter new quantity", min_value=0, value=int(item['quantity'].iloc[0]) if not pd.isna(item['quantity'].iloc[0]) else 0)
+                        if st.button("Add to Counting Table"):
+                            try:
+                                inventory_manager.add_to_counting(item['item_number'].iloc[0], new_quantity)
+                                st.success("Item added to counting table")
+                            except Exception as e:
+                                st.error(str(e))
+                    else:
+                        st.error("Item not found")
 
-    with col2:
-        st.subheader("Recent Counts")
-        counting_history = inventory_manager.get_counting_history()
-        st.dataframe(
-            counting_history,
-            column_config={
-                "count_date": "Count Date",
-                "item_number": "Item Number",
-                "description": "Description",
-                "quantity": "Quantity"
-            },
-            hide_index=True
-        )
+        with col2:
+            st.subheader("Recent Counts (Not Yet Finalized)")
+            counting_data = inventory_manager.get_counting_not_finalized()
+            st.dataframe(
+                counting_data,
+                column_config={
+                    "count_date": "Count Date",
+                    "item_number": "Item Number",
+                    "description": "Description",
+                    "quantity": "New Quantity",
+                    "current_quantity": "Current Inventory Qty"
+                },
+                hide_index=True,
+                use_container_width=True
+            )
+    
+    with tab2:
+        st.subheader("Finalize Inventory Counting")
+        
+        counting_data = inventory_manager.get_counting_not_finalized()
+        if not counting_data.empty:
+            st.write(f"You have {len(counting_data)} items ready to be merged into the main inventory.")
+            st.dataframe(
+                counting_data,
+                column_config={
+                    "count_date": "Count Date",
+                    "item_number": "Item Number",
+                    "description": "Description",
+                    "quantity": "New Quantity",
+                    "current_quantity": "Current Inventory Qty"
+                },
+                hide_index=True,
+                use_container_width=True
+            )
+            
+            if st.button("Merge Counts into Inventory"):
+                try:
+                    updated_count = inventory_manager.merge_counting_to_inventory()
+                    st.success(f"Successfully updated {updated_count} items in inventory")
+                except Exception as e:
+                    st.error(f"Error merging data: {str(e)}")
+        else:
+            st.info("No items in the counting table. Use the 'Scan & Count' tab to add items.")
 
 else:  # Reports page
     st.title("Financial Reports")
     
     report_type = st.selectbox(
         "Select Report Type",
-        ["GST Report", "Income Tax Report", "Inventory Summary"]
+        ["GST Report", "Income Tax Report", "Inventory Summary", "Current Year Items"]
     )
     
     if report_type == "GST Report":
@@ -105,6 +191,35 @@ else:  # Reports page
         st.metric("Potential Revenue", f"${tax_report['potential_revenue']:,.2f}")
         st.metric("Potential Profit", f"${tax_report['potential_profit']:,.2f}")
         st.text(f"Report generated on: {tax_report['report_date']}")
+        
+    elif report_type == "Current Year Items":
+        current_year = datetime.now().year
+        st.subheader(f"Items Added in {current_year}")
+        
+        current_year_items = report_generator.get_current_year_items()
+        
+        # Summary metrics
+        st.metric("Total Items Added This Year", current_year_items['total_items'])
+        st.metric("Total Cost", f"${current_year_items['total_cost']:,.2f}")
+        st.metric("Total Retail Value", f"${current_year_items['total_retail_value']:,.2f}")
+        
+        # Detailed table
+        st.subheader("Detailed List")
+        st.dataframe(
+            current_year_items['items'],
+            column_config={
+                "item_number": "Item Number",
+                "description": "Description",
+                "quantity": "Quantity",
+                "net_price": st.column_config.NumberColumn("Cost Price", format="$%.2f"),
+                "regular_price": st.column_config.NumberColumn("Retail Price", format="$%.2f"),
+                "total_cost": st.column_config.NumberColumn("Total Cost", format="$%.2f"),
+                "total_retail": st.column_config.NumberColumn("Total Retail", format="$%.2f"),
+                "add_date": "Date Added"
+            },
+            hide_index=True,
+            use_container_width=True
+        )
         
     else:
         inventory_report = inventory_manager.generate_inventory_report()
