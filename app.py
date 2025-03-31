@@ -52,34 +52,66 @@ if page == "Inventory":
         
         # Quick quantity update section
         st.subheader("Quick Quantity Update")
-        col1, col2, col3 = st.columns([2, 1, 1])
-        with col1:
-            item_to_update = st.text_input("Item Number", key="update_item_number")
         
         # Initialize variables
         item_data = pd.DataFrame()
+        barcode_item = pd.DataFrame()
         current_qty = 0
         new_qty = 0
+        item_to_update = ""
         
-        with col2:
+        # Create a layout with 4 columns
+        col1, col2, col3, col4 = st.columns([2, 1, 1, 1])
+        
+        # First column: Barcode/UPC field with focus
+        with col1:
+            barcode = st.text_input("Barcode/UPC", key="update_barcode", 
+                                  placeholder="Scan or enter barcode")
+        
+        # If barcode is entered, try to find the item
+        if barcode:
+            barcode_item = inventory_manager.lookup_barcode(barcode)
+            if not barcode_item.empty:
+                item_to_update = barcode_item['item_number'].iloc[0]
+                item_data = barcode_item
+                current_qty = int(item_data['quantity'].iloc[0]) if not pd.isna(item_data['quantity'].iloc[0]) else 0
+                with col3:
+                    st.text(f"Item: {item_data['item_number'].iloc[0]}")
+                    st.text(f"Current: {current_qty}")
+            else:
+                with col3:
+                    st.error("Item not found")
+                item_to_update = ""
+        else:
+            # If no barcode, allow manual item entry
+            with col2:
+                item_to_update = st.text_input("Item Number", key="update_item_number")
+            
             if item_to_update:
                 item_data = inventory_manager.search_inventory(item_to_update)
                 if not item_data.empty:
                     current_qty = int(item_data['quantity'].iloc[0]) if not pd.isna(item_data['quantity'].iloc[0]) else 0
-                    st.text(f"Current: {current_qty}")
-                new_qty = st.number_input("New Quantity", min_value=0, value=current_qty, key="new_quantity")
+                    with col3:
+                        st.text(f"Current: {current_qty}")
+        
+        # Quantity field always shown in the third column
         with col3:
+            new_qty = st.number_input("New Quantity", min_value=0, 
+                                    value=current_qty, 
+                                    key="new_quantity")
+        
+        # Update button in the fourth column
+        with col4:
             update_button = st.button("Update Quantity")
-            if update_button and item_to_update:
-                if not item_data.empty:
-                    try:
-                        inventory_manager.update_item_quantity(item_to_update, new_qty)
-                        st.success(f"Added {item_to_update} to counting table with quantity {new_qty}")
-                        st.info("Go to the Counting page to review and finalize this change")
-                    except Exception as e:
-                        st.error(f"Error updating quantity: {str(e)}")
-                else:
-                    st.error("Item not found")
+            if update_button and item_to_update and not item_data.empty:
+                try:
+                    inventory_manager.update_item_quantity(item_to_update, new_qty)
+                    st.success(f"Added {item_to_update} to counting table with quantity {new_qty}")
+                    st.info("Go to the Counting page to review and finalize this change")
+                except Exception as e:
+                    st.error(f"Error updating quantity: {str(e)}")
+            elif update_button:
+                st.error("Item not found")
     
     with tab2:
         import_option = st.radio("Choose import method:", ["CSV File Upload", "Direct Data Paste"])
