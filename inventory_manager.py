@@ -79,3 +79,7 @@ class InventoryManager:
     def get_year_over_year_comparison(self):
         """Get inventory value comparison between current year and previous year."""
         return self.db.get_year_comparison()
+        
+    def export_inventory_csv(self, file_path="inventory_export.csv"):
+        """Export the complete inventory to a CSV file."""
+        return self.db.export_inventory_to_csv(file_path)

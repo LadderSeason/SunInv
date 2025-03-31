@@ -26,7 +26,23 @@ if page == "Inventory":
     
     with tab1:
         # Search and Display
-        search_term = st.text_input("Search inventory (Item #, Description, or Barcode)")
+        col1, col2 = st.columns([3, 1])
+        with col1:
+            search_term = st.text_input("Search inventory (Item #, Description, or Barcode)")
+        
+        with col2:
+            if st.button("Export Inventory to CSV"):
+                export_result = inventory_manager.export_inventory_csv()
+                st.success(f"Exported {export_result['row_count']} items to CSV")
+                
+                # Provide download button
+                st.download_button(
+                    label="Download CSV file",
+                    data=open(export_result['file_path'], 'rb').read(),
+                    file_name=export_result['file_path'],
+                    mime='text/csv'
+                )
+        
         inventory_data = inventory_manager.search_inventory(search_term)
         
         st.dataframe(

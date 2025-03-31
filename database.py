@@ -318,3 +318,42 @@ class Database:
             'retail_change_pct': retail_change_pct,
             'items_change_pct': items_change_pct
         }
+        
+    def export_inventory_to_csv(self, file_path="inventory_export.csv"):
+        """
+        Export the complete inventory table to a CSV file.
+        Returns the file path and the dataframe of exported data.
+        """
+        # Get all inventory data
+        query = """
+            SELECT 
+                item_number, 
+                description, 
+                quantity, 
+                unit,
+                net_price, 
+                regular_price,
+                net_amount,
+                label_price,
+                msrp,
+                upc,
+                ean,
+                dealer_bar_code,
+                strftime('%Y-%m-%d', add_date) as add_date,
+                strftime('%Y-%m-%d', last_updated) as last_updated
+            FROM inventory
+            ORDER BY item_number
+        """
+        
+        # Load into dataframe
+        df = pd.read_sql_query(query, self.conn)
+        
+        # Save to CSV
+        df.to_csv(file_path, index=False)
+        
+        return {
+            'file_path': file_path,
+            'data': df,
+            'row_count': len(df),
+            'export_date': datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        }
