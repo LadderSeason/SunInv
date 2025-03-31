@@ -36,6 +36,10 @@ class InventoryManager:
 
     def lookup_barcode(self, barcode):
         return self.db.get_item_by_barcode(barcode)
+        
+    def search_inventory_universal(self, search_term):
+        """Search inventory across all key fields simultaneously (item_number, description, EAN, UPC, barcode)."""
+        return self.db.search_inventory_universal(search_term)
 
     def generate_inventory_report(self):
         inventory = self.db.get_inventory()

@@ -198,6 +198,28 @@ class Database:
     def get_item_by_barcode(self, barcode):
         query = "SELECT * FROM inventory WHERE upc = ? OR ean = ? OR dealer_bar_code = ?"
         return pd.read_sql_query(query, self.conn, params=(barcode, barcode, barcode))
+        
+    def search_inventory_universal(self, search_term):
+        """
+        Search inventory across all key fields simultaneously (item_number, description, EAN, UPC, barcode)
+        """
+        if not search_term:
+            # Return all inventory if no search term
+            return pd.read_sql_query("SELECT * FROM inventory", self.conn)
+            
+        # Search across multiple fields
+        query = """
+            SELECT * FROM inventory 
+            WHERE item_number LIKE ? 
+               OR description LIKE ? 
+               OR upc LIKE ? 
+               OR ean LIKE ? 
+               OR dealer_bar_code LIKE ?
+        """
+        search_pattern = f"%{search_term}%"
+        params = (search_pattern, search_pattern, search_pattern, search_pattern, search_pattern)
+        
+        return pd.read_sql_query(query, self.conn, params=params)
 
     def get_inventory_value(self):
         return pd.read_sql_query('''
