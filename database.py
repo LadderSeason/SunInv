@@ -127,15 +127,11 @@ class Database:
         return pd.read_sql_query(query, self.conn)
 
     def update_quantity(self, item_number, quantity):
-        self.conn.execute('''
-            UPDATE inventory 
-            SET quantity = ?, last_updated = ?
-            WHERE item_number = ?
-        ''', (quantity, datetime.now(), item_number))
-        
+        # Instead of updating inventory directly, just add to counting table with finalized=0
+        # so it can be reviewed and merged later
         self.conn.execute('''
             INSERT INTO counting (item_number, quantity, count_date, finalized)
-            VALUES (?, ?, ?, 1)
+            VALUES (?, ?, ?, 0)
         ''', (item_number, quantity, datetime.now()))
         
         self.conn.commit()

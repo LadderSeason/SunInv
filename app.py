@@ -55,10 +55,15 @@ if page == "Inventory":
         col1, col2, col3 = st.columns([2, 1, 1])
         with col1:
             item_to_update = st.text_input("Item Number", key="update_item_number")
+        
+        # Initialize variables
+        item_data = pd.DataFrame()
+        current_qty = 0
+        new_qty = 0
+        
         with col2:
             if item_to_update:
                 item_data = inventory_manager.search_inventory(item_to_update)
-                current_qty = 0
                 if not item_data.empty:
                     current_qty = int(item_data['quantity'].iloc[0]) if not pd.isna(item_data['quantity'].iloc[0]) else 0
                     st.text(f"Current: {current_qty}")
@@ -69,7 +74,8 @@ if page == "Inventory":
                 if not item_data.empty:
                     try:
                         inventory_manager.update_item_quantity(item_to_update, new_qty)
-                        st.success(f"Updated {item_to_update} quantity to {new_qty}")
+                        st.success(f"Added {item_to_update} to counting table with quantity {new_qty}")
+                        st.info("Go to the Counting page to review and finalize this change")
                     except Exception as e:
                         st.error(f"Error updating quantity: {str(e)}")
                 else:
