@@ -59,4 +59,8 @@ class ReportGenerator:
     def get_current_year_items(self):
         """Get items added in the current year with their cost and retail value."""
         # This uses the database method directly since it requires specific SQL queries
-        return self.inventory_manager.db.get_current_year_items()
+        return self.inventory_manager.get_current_year_items()
+        
+    def get_year_comparison(self):
+        """Get inventory value comparison between current year and previous year."""
+        return self.inventory_manager.get_year_over_year_comparison()

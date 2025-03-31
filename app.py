@@ -236,7 +236,7 @@ else:  # Reports page
     
     report_type = st.selectbox(
         "Select Report Type",
-        ["GST Report", "Income Tax Report", "Inventory Summary", "Current Year Items"]
+        ["GST Report", "Income Tax Report", "Inventory Summary", "Current Year Items", "Year-over-Year Comparison"]
     )
     
     if report_type == "GST Report":
@@ -260,11 +260,54 @@ else:  # Reports page
         st.subheader(f"Items Added in {current_year}")
         
         current_year_items = report_generator.get_current_year_items()
+        year_comparison = report_generator.get_year_comparison()
         
-        # Summary metrics
-        st.metric("Total Items Added This Year", current_year_items['total_items'])
-        st.metric("Total Cost", f"${current_year_items['total_cost']:,.2f}")
-        st.metric("Total Retail Value", f"${current_year_items['total_retail_value']:,.2f}")
+        # Year-over-year comparison section
+        st.subheader("Year-over-Year Comparison")
+        
+        col1, col2, col3 = st.columns(3)
+        
+        with col1:
+            st.metric(
+                label=f"Total Items ({year_comparison['current_year']} vs {year_comparison['previous_year']})",
+                value=f"{int(year_comparison['current_year_items'])}",
+                delta=f"{int(year_comparison['items_change_pct'])}%" if year_comparison['previous_year_items'] > 0 else None,
+                delta_color="normal"
+            )
+        
+        with col2:
+            st.metric(
+                label=f"Total Cost ({year_comparison['current_year']} vs {year_comparison['previous_year']})",
+                value=f"${year_comparison['current_year_cost']:,.2f}",
+                delta=f"{year_comparison['cost_change_pct']:,.1f}%" if year_comparison['previous_year_cost'] > 0 else None,
+                delta_color="normal"
+            )
+            
+            st.text(f"Previous Year: ${year_comparison['previous_year_cost']:,.2f}")
+        
+        with col3:
+            st.metric(
+                label=f"Total Retail Value ({year_comparison['current_year']} vs {year_comparison['previous_year']})",
+                value=f"${year_comparison['current_year_retail']:,.2f}",
+                delta=f"{year_comparison['retail_change_pct']:,.1f}%" if year_comparison['previous_year_retail'] > 0 else None,
+                delta_color="normal"
+            )
+            
+            st.text(f"Previous Year: ${year_comparison['previous_year_retail']:,.2f}")
+        
+        # Current year summary
+        st.subheader(f"Items Added in {current_year} - Summary")
+        
+        col1, col2, col3 = st.columns(3)
+        
+        with col1:
+            st.metric("Total Items", current_year_items['total_items'])
+        
+        with col2:
+            st.metric("Total Cost", f"${current_year_items['total_cost']:,.2f}")
+        
+        with col3:
+            st.metric("Total Retail Value", f"${current_year_items['total_retail_value']:,.2f}")
         
         # Detailed table
         st.subheader("Detailed List")
@@ -284,7 +327,85 @@ else:  # Reports page
             use_container_width=True
         )
         
-    else:
+    elif report_type == "Year-over-Year Comparison":
+        st.subheader("Year-over-Year Inventory Comparison")
+        
+        # Get year comparison data
+        year_comparison = report_generator.get_year_comparison()
+        
+        # Display the comparison data
+        st.write(f"### Comparing {year_comparison['current_year']} with {year_comparison['previous_year']}")
+        
+        # Create columns for current and previous year comparison
+        col1, col2 = st.columns(2)
+        
+        with col1:
+            st.subheader(f"{year_comparison['current_year']} (Current Year)")
+            st.metric("Total Items", f"{int(year_comparison['current_year_items'])}")
+            st.metric("Total Cost", f"${year_comparison['current_year_cost']:,.2f}")
+            st.metric("Total Retail Value", f"${year_comparison['current_year_retail']:,.2f}")
+        
+        with col2:
+            st.subheader(f"{year_comparison['previous_year']} (Previous Year)")
+            st.metric("Total Items", f"{int(year_comparison['previous_year_items'])}")
+            st.metric("Total Cost", f"${year_comparison['previous_year_cost']:,.2f}")
+            st.metric("Total Retail Value", f"${year_comparison['previous_year_retail']:,.2f}")
+        
+        # Add percentage change metrics
+        st.subheader("Percentage Changes")
+        
+        col1, col2, col3 = st.columns(3)
+        
+        with col1:
+            change_color = "normal"
+            if year_comparison['items_change_pct'] < 0:
+                change_color = "inverse"
+            elif year_comparison['items_change_pct'] > 0:
+                change_color = "normal"
+                
+            st.metric(
+                label="Items Count Change",
+                value=f"{int(abs(year_comparison['current_year_items'] - year_comparison['previous_year_items']))}",
+                delta=f"{year_comparison['items_change_pct']:,.1f}%" if year_comparison['previous_year_items'] > 0 else "N/A",
+                delta_color=change_color
+            )
+        
+        with col2:
+            change_color = "normal"
+            if year_comparison['cost_change_pct'] < 0:
+                change_color = "inverse"
+            elif year_comparison['cost_change_pct'] > 0:
+                change_color = "normal"
+                
+            st.metric(
+                label="Cost Change",
+                value=f"${abs(year_comparison['current_year_cost'] - year_comparison['previous_year_cost']):,.2f}",
+                delta=f"{year_comparison['cost_change_pct']:,.1f}%" if year_comparison['previous_year_cost'] > 0 else "N/A",
+                delta_color=change_color
+            )
+        
+        with col3:
+            change_color = "normal"
+            if year_comparison['retail_change_pct'] < 0:
+                change_color = "inverse"
+            elif year_comparison['retail_change_pct'] > 0:
+                change_color = "normal"
+                
+            st.metric(
+                label="Retail Value Change",
+                value=f"${abs(year_comparison['current_year_retail'] - year_comparison['previous_year_retail']):,.2f}",
+                delta=f"{year_comparison['retail_change_pct']:,.1f}%" if year_comparison['previous_year_retail'] > 0 else "N/A",
+                delta_color=change_color
+            )
+        
+        # Add explanatory text for tax reporting
+        st.info("""
+        This report is designed to assist with Canadian income tax reporting by comparing inventory values
+        between the current and previous tax year. Use these figures to help calculate the value of inventory
+        for reporting purposes on your T2125 form or corporate tax returns.
+        """)
+        
+    else:  # Inventory Summary
         inventory_report = inventory_manager.generate_inventory_report()
         st.subheader("Inventory Summary")
         st.metric("Total Items", inventory_report['total_items'])

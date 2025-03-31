@@ -253,3 +253,68 @@ class Database:
             'total_retail_value': total_retail,
             'total_items': total_items
         }
+        
+    def get_year_comparison(self):
+        """
+        Get inventory value comparison between current year and previous year.
+        Returns totals for both years and the percentage change.
+        """
+        current_year = datetime.now().year
+        previous_year = current_year - 1
+        
+        # Query for current year's inventory value (items added this year)
+        current_year_start = f"{current_year}-01-01 00:00:00"
+        current_year_end = f"{current_year}-12-31 23:59:59"
+        
+        current_year_query = f"""
+            SELECT 
+                SUM(quantity * net_price) as total_cost,
+                SUM(quantity * regular_price) as total_retail,
+                COUNT(*) as total_items
+            FROM inventory 
+            WHERE add_date BETWEEN '{current_year_start}' AND '{current_year_end}'
+        """
+        
+        # Query for previous year's inventory value (items added last year)
+        previous_year_start = f"{previous_year}-01-01 00:00:00"
+        previous_year_end = f"{previous_year}-12-31 23:59:59"
+        
+        previous_year_query = f"""
+            SELECT 
+                SUM(quantity * net_price) as total_cost,
+                SUM(quantity * regular_price) as total_retail,
+                COUNT(*) as total_items
+            FROM inventory 
+            WHERE add_date BETWEEN '{previous_year_start}' AND '{previous_year_end}'
+        """
+        
+        # Get current year data
+        current_year_data = pd.read_sql_query(current_year_query, self.conn).iloc[0]
+        current_year_cost = current_year_data['total_cost'] if not pd.isna(current_year_data['total_cost']) else 0
+        current_year_retail = current_year_data['total_retail'] if not pd.isna(current_year_data['total_retail']) else 0
+        current_year_items = current_year_data['total_items'] if not pd.isna(current_year_data['total_items']) else 0
+        
+        # Get previous year data
+        previous_year_data = pd.read_sql_query(previous_year_query, self.conn).iloc[0]
+        previous_year_cost = previous_year_data['total_cost'] if not pd.isna(previous_year_data['total_cost']) else 0
+        previous_year_retail = previous_year_data['total_retail'] if not pd.isna(previous_year_data['total_retail']) else 0
+        previous_year_items = previous_year_data['total_items'] if not pd.isna(previous_year_data['total_items']) else 0
+        
+        # Calculate percentage changes
+        cost_change_pct = ((current_year_cost - previous_year_cost) / previous_year_cost * 100) if previous_year_cost > 0 else 0
+        retail_change_pct = ((current_year_retail - previous_year_retail) / previous_year_retail * 100) if previous_year_retail > 0 else 0
+        items_change_pct = ((current_year_items - previous_year_items) / previous_year_items * 100) if previous_year_items > 0 else 0
+        
+        return {
+            'current_year': current_year,
+            'previous_year': previous_year,
+            'current_year_cost': current_year_cost,
+            'previous_year_cost': previous_year_cost,
+            'current_year_retail': current_year_retail,
+            'previous_year_retail': previous_year_retail,
+            'current_year_items': current_year_items,
+            'previous_year_items': previous_year_items,
+            'cost_change_pct': cost_change_pct,
+            'retail_change_pct': retail_change_pct,
+            'items_change_pct': items_change_pct
+        }

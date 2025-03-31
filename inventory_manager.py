@@ -71,3 +71,11 @@ class InventoryManager:
             return count
         except Exception as e:
             raise Exception(f"Error merging counting to inventory: {str(e)}")
+            
+    def get_current_year_items(self):
+        """Get items added in the current year."""
+        return self.db.get_current_year_items()
+        
+    def get_year_over_year_comparison(self):
+        """Get inventory value comparison between current year and previous year."""
+        return self.db.get_year_comparison()
