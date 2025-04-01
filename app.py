@@ -164,40 +164,55 @@ elif page == "Counting":
     tab1, tab2 = st.tabs(["Scan & Count", "Review & Finalize"])
     
     with tab1:
-        col1, col2 = st.columns(2)
+        # Top section with search, count entry, and submit button all in one row
+        search_col, count_col, button_col = st.columns([5, 2, 2])
         
-        with col1:
+        with search_col:
             # Universal search across all fields
             search_term = st.text_input("Search by item #, description, barcode, or EAN", 
-                                        placeholder="Enter any part of item #, description, barcode or EAN...")
+                                      placeholder="Enter any part of item #, description, barcode or EAN...")
+        
+        # Initialize quantity value for the number input
+        new_quantity_value = 0
+        selected_item_number = None
+        
+        # Container for item details
+        item_details_container = st.container()
+        
+        if search_term:
+            # Search across all fields simultaneously
+            search_results = inventory_manager.search_inventory_universal(search_term)
             
-            if search_term:
-                # Search across all fields simultaneously
-                search_results = inventory_manager.search_inventory_universal(search_term)
-                
-                if not search_results.empty:
-                    if len(search_results) == 1:
-                        # If only one result, show it directly
-                        item = search_results
+            if not search_results.empty:
+                if len(search_results) == 1:
+                    # If only one result, show it directly
+                    item = search_results
+                    selected_item_number = item['item_number'].iloc[0]
+                    
+                    # Get current quantity for the number input
+                    current_qty = int(item['quantity'].iloc[0]) if not pd.isna(item['quantity'].iloc[0]) else 0
+                    new_quantity_value = current_qty
+                    
+                    # Display item details
+                    with item_details_container:
                         st.write("Item found:", item['description'].iloc[0])
-                        st.write(f"Item #: {item['item_number'].iloc[0]}")
-                        st.write(f"Current Quantity: {item['quantity'].iloc[0]}")
-                        st.write(f"Unit: {item['unit'].iloc[0]}")
-                        if not pd.isna(item['ean'].iloc[0]) and item['ean'].iloc[0]:
-                            st.write(f"EAN: {item['ean'].iloc[0]}")
-                        if not pd.isna(item['upc'].iloc[0]) and item['upc'].iloc[0]:
-                            st.write(f"UPC: {item['upc'].iloc[0]}")
                         
-                        new_quantity = st.number_input("Enter new quantity", min_value=0, 
-                                            value=int(item['quantity'].iloc[0]) if not pd.isna(item['quantity'].iloc[0]) else 0)
-                        if st.button("Add to Counting Table"):
-                            try:
-                                inventory_manager.add_to_counting(item['item_number'].iloc[0], new_quantity)
-                                st.success("Item added to counting table")
-                            except Exception as e:
-                                st.error(str(e))
-                    else:
-                        # If multiple results, let user select one
+                        # Create two columns for information display
+                        info_col1, info_col2 = st.columns(2)
+                        with info_col1:
+                            st.write(f"Item #: {item['item_number'].iloc[0]}")
+                            st.write(f"Current Quantity: {item['quantity'].iloc[0]}")
+                        
+                        with info_col2:
+                            st.write(f"Unit: {item['unit'].iloc[0]}")
+                            if not pd.isna(item['ean'].iloc[0]) and item['ean'].iloc[0]:
+                                st.write(f"EAN: {item['ean'].iloc[0]}")
+                            if not pd.isna(item['upc'].iloc[0]) and item['upc'].iloc[0]:
+                                st.write(f"UPC: {item['upc'].iloc[0]}")
+                
+                else:
+                    # If multiple results, let user select one
+                    with item_details_container:
                         st.write(f"Found {len(search_results)} matching items:")
                         
                         # Create a compact display of search results
@@ -210,37 +225,62 @@ elif page == "Counting":
                         if selected_item:
                             # Get the full item details
                             item = search_results[search_results['item_number'] == selected_item]
+                            selected_item_number = selected_item
                             
+                            # Display selected item details
                             st.write("Selected item:", item['description'].iloc[0])
-                            st.write(f"Current Quantity: {item['quantity'].iloc[0]}")
-                            st.write(f"Unit: {item['unit'].iloc[0]}")
                             
-                            new_quantity = st.number_input("Enter new quantity", min_value=0, 
-                                                value=int(item['quantity'].iloc[0]) if not pd.isna(item['quantity'].iloc[0]) else 0)
-                            if st.button("Add to Counting Table"):
-                                try:
-                                    inventory_manager.add_to_counting(selected_item, new_quantity)
-                                    st.success("Item added to counting table")
-                                except Exception as e:
-                                    st.error(str(e))
-                else:
+                            # Create two columns for information display
+                            info_col1, info_col2 = st.columns(2)
+                            with info_col1:
+                                st.write(f"Current Quantity: {item['quantity'].iloc[0]}")
+                            
+                            with info_col2:
+                                st.write(f"Unit: {item['unit'].iloc[0]}")
+                            
+                            # Set quantity value for the number input
+                            current_qty = int(item['quantity'].iloc[0]) if not pd.isna(item['quantity'].iloc[0]) else 0
+                            new_quantity_value = current_qty
+            else:
+                with item_details_container:
                     st.error("No items found matching your search term")
+        
+        # Quantity input field next to search
+        with count_col:
+            new_quantity = st.number_input("New count", min_value=0, value=new_quantity_value, 
+                                         key="count_field", help="Enter the new count for this item")
+        
+        # Button next to quantity field in the same row
+        with button_col:
+            # Add vertical space to align with the other fields
+            st.write("")  # This creates a bit of space at the top
+            add_button = st.button("Add to Count", use_container_width=True)
+            
+        # Process the counting action
+        if add_button and selected_item_number:
+            try:
+                inventory_manager.add_to_counting(selected_item_number, new_quantity)
+                st.success(f"Item {selected_item_number} added to counting table with quantity {new_quantity}")
+            except Exception as e:
+                st.error(str(e))
+        elif add_button and not selected_item_number:
+            st.warning("Please search and select an item first")
 
-        with col2:
-            st.subheader("Recent Counts (Not Yet Finalized)")
-            counting_data = inventory_manager.get_counting_not_finalized()
-            st.dataframe(
-                counting_data,
-                column_config={
-                    "count_date": "Count Date",
-                    "item_number": "Item Number",
-                    "description": "Description",
-                    "quantity": "New Quantity",
-                    "current_quantity": "Current Inventory Qty"
-                },
-                hide_index=True,
-                use_container_width=True
-            )
+        # Display recent counts below the search and input area
+        st.subheader("Recent Counts (Not Yet Finalized)")
+        counting_data = inventory_manager.get_counting_not_finalized()
+        st.dataframe(
+            counting_data,
+            column_config={
+                "count_date": "Count Date",
+                "item_number": "Item Number",
+                "description": "Description",
+                "quantity": "New Quantity",
+                "current_quantity": "Current Inventory Qty"
+            },
+            hide_index=True,
+            use_container_width=True
+        )
     
     with tab2:
         st.subheader("Finalize Inventory Counting")
