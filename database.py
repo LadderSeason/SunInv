@@ -341,12 +341,19 @@ class Database:
             'items_change_pct': items_change_pct
         }
         
-    def export_inventory_to_csv(self, file_path="inventory_export.csv"):
+    def export_inventory_to_csv(self, file_path="inventory_export.csv", start_date=None, end_date=None, filter_field="add_date"):
         """
-        Export the complete inventory table to a CSV file.
-        Returns the file path and the dataframe of exported data.
+        Export the inventory table to a CSV file, with optional date range filters.
+        
+        Parameters:
+        - file_path: Path where the CSV will be saved
+        - start_date: Optional start date for filtering (format: YYYY-MM-DD)
+        - end_date: Optional end date for filtering (format: YYYY-MM-DD)
+        - filter_field: Field to apply date filtering on ('add_date' or 'last_updated')
+        
+        Returns a dictionary with the file path, data, row count, and export date.
         """
-        # Get all inventory data
+        # Build the query
         query = """
             SELECT 
                 item_number, 
@@ -364,18 +371,68 @@ class Database:
                 strftime('%Y-%m-%d', add_date) as add_date,
                 strftime('%Y-%m-%d', last_updated) as last_updated
             FROM inventory
-            ORDER BY item_number
         """
         
+        params = []
+        # Add date filtering if specified
+        if start_date or end_date:
+            query += " WHERE "
+            
+            if start_date:
+                query += f"{filter_field} >= ?"
+                params.append(start_date)
+                
+            if start_date and end_date:
+                query += " AND "
+                
+            if end_date:
+                query += f"{filter_field} <= ?"
+                params.append(end_date)
+        
+        # Add ordering
+        query += " ORDER BY item_number"
+        
         # Load into dataframe
-        df = pd.read_sql_query(query, self.conn)
+        df = pd.read_sql_query(query, self.conn, params=params)
         
         # Save to CSV
         df.to_csv(file_path, index=False)
+        
+        # Generate descriptive file name if date filters are applied
+        file_description = ""
+        if start_date and end_date:
+            file_description = f" ({start_date} to {end_date})"
+        elif start_date:
+            file_description = f" (from {start_date})"
+        elif end_date:
+            file_description = f" (until {end_date})"
+            
+        # If using custom file path, keep it as is
+        if file_path == "inventory_export.csv" and file_description:
+            file_name_parts = file_path.split('.')
+            base_name = '.'.join(file_name_parts[:-1]) 
+            extension = file_name_parts[-1]
+            new_file_path = f"{base_name}{file_description}.{extension}"
+            df.to_csv(new_file_path, index=False)
+            file_path = new_file_path
+        else:
+            df.to_csv(file_path, index=False)
+        
+        # Return information about the export
+        filter_description = ""
+        if start_date or end_date:
+            filter_description = f"Filtered by {filter_field}: "
+            if start_date:
+                filter_description += f"From {start_date}"
+            if start_date and end_date:
+                filter_description += f" to {end_date}"
+            elif end_date:
+                filter_description += f"Until {end_date}"
         
         return {
             'file_path': file_path,
             'data': df,
             'row_count': len(df),
-            'export_date': datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+            'export_date': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+            'filter_description': filter_description
         }

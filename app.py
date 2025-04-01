@@ -4,6 +4,7 @@ from database import Database
 from inventory_manager import InventoryManager
 from reports import ReportGenerator
 import io
+import os
 from datetime import datetime
 
 # Initialize database and managers
@@ -16,7 +17,7 @@ st.set_page_config(page_title="Inventory Management System", layout="wide")
 # Sidebar navigation
 page = st.sidebar.selectbox(
     "Navigate", 
-    ["Inventory", "Counting", "Reports"]
+    ["Inventory", "Counting", "Reports", "Export Data"]
 )
 
 if page == "Inventory":
@@ -269,7 +270,7 @@ elif page == "Counting":
         else:
             st.info("No items in the counting table. Use the 'Scan & Count' tab to add items.")
 
-else:  # Reports page
+elif page == "Reports":
     st.title("Financial Reports")
     
     report_type = st.selectbox(
@@ -450,3 +451,156 @@ else:  # Reports page
         st.metric("Total Value", f"${inventory_report['total_value']:,.2f}")
         st.metric("Potential Profit", f"${inventory_report['potential_profit']:,.2f}")
         st.text(f"Last updated: {inventory_report['last_updated']}")
+    
+else:  # Export Data page
+    st.title("Export Data")
+    
+    st.subheader("Export Inventory with Custom Filters")
+    
+    # Create date picker and filter options
+    col1, col2 = st.columns(2)
+    
+    with col1:
+        st.write("Date Range Filters")
+        start_date = st.date_input("Start Date (Optional)", value=None)
+        end_date = st.date_input("End Date (Optional)", value=None)
+        
+    with col2:
+        st.write("Filter Settings")
+        filter_field = st.radio("Filter By", ["Date Added", "Last Updated"], 
+                              format_func=lambda x: "Date Added" if x == "add_date" else "Last Updated",
+                              index=0)
+        
+        # Map the selection to the database field name
+        filter_field_db = "add_date" if filter_field == "Date Added" else "last_updated"
+    
+    # Convert date objects to strings (if they're not None)
+    start_date_str = start_date.strftime('%Y-%m-%d') if start_date else None
+    end_date_str = end_date.strftime('%Y-%m-%d') if end_date else None
+    
+    # Display a preview of what will be exported
+    preview_btn = st.button("Preview Data")
+    
+    if preview_btn:
+        export_result = inventory_manager.export_inventory_csv(
+            file_path="inventory_export.csv",
+            start_date=start_date_str,
+            end_date=end_date_str,
+            filter_field=filter_field_db
+        )
+        
+        # Show filter description and count
+        st.info(f"{export_result['row_count']} items will be exported {export_result['filter_description']}")
+        
+        # Preview the data
+        if export_result['row_count'] > 0:
+            # Show a preview of the data (first 10 rows)
+            st.subheader("Data Preview (First 10 rows)")
+            st.dataframe(
+                export_result['data'].head(10),
+                column_config={
+                    "item_number": "Item Number",
+                    "description": "Description",
+                    "quantity": "Quantity",
+                    "unit": "Unit",
+                    "regular_price": st.column_config.NumberColumn("Regular Price", format="$%.2f"),
+                    "net_price": st.column_config.NumberColumn("Net Price", format="$%.2f")
+                },
+                hide_index=True,
+                use_container_width=True
+            )
+    
+    # Add export button
+    export_btn = st.button("Export to CSV")
+    
+    if export_btn:
+        # Generate a dynamic file name based on the date filters
+        file_name = "inventory_export"
+        if start_date and end_date:
+            file_name += f"_{start_date.strftime('%Y%m%d')}_to_{end_date.strftime('%Y%m%d')}"
+        elif start_date:
+            file_name += f"_from_{start_date.strftime('%Y%m%d')}"
+        elif end_date:
+            file_name += f"_until_{end_date.strftime('%Y%m%d')}"
+        file_name += ".csv"
+        
+        # Export the data
+        export_result = inventory_manager.export_inventory_csv(
+            file_path=file_name,
+            start_date=start_date_str,
+            end_date=end_date_str,
+            filter_field=filter_field_db
+        )
+        
+        # Show success message
+        st.success(f"Successfully exported {export_result['row_count']} items to CSV {export_result['filter_description']}")
+        
+        # Provide download button
+        st.download_button(
+            label="Download CSV file",
+            data=open(export_result['file_path'], 'rb').read(),
+            file_name=export_result['file_path'],
+            mime='text/csv'
+        )
+        
+    # Add helpful instructions
+    with st.expander("Export Instructions"):
+        st.markdown("""
+        ### How to Use the Export Feature:
+        
+        1. **Select Date Range**: Choose optional start and/or end dates to filter inventory items.
+        2. **Choose Filter Field**: Select whether to filter by the date items were added or when they were last updated.
+        3. **Preview Data**: Click the Preview button to see the first 10 rows of your export.
+        4. **Export to CSV**: Click the Export button to generate the CSV file for download.
+        
+        **Notes**:
+        - Leaving both dates empty will export the entire inventory.
+        - The exported file will automatically include the date range in its name for easy reference.
+        - The export includes all inventory data fields: item number, description, quantity, prices, barcodes, etc.
+        """)
+        
+    # Add export history section
+    st.subheader("Previous Exports")
+    
+    # Get a list of CSV files in the current directory
+    import glob
+    csv_files = glob.glob("inventory_export*.csv")
+    
+    if csv_files:
+        # Sort by modification time (newest first)
+        csv_files.sort(key=lambda x: os.path.getmtime(x), reverse=True)
+        
+        # Create a dataframe to display the export history
+        import os
+        export_history = []
+        
+        for file in csv_files[:10]:  # Show the 10 most recent exports
+            export_history.append({
+                "Filename": file,
+                "Date": datetime.fromtimestamp(os.path.getmtime(file)).strftime('%Y-%m-%d %H:%M:%S'),
+                "Size": f"{os.path.getsize(file) / 1024:.1f} KB"
+            })
+        
+        # Display as a table
+        st.dataframe(
+            pd.DataFrame(export_history),
+            column_config={
+                "Filename": "File Name",
+                "Date": "Export Date",
+                "Size": "File Size"
+            },
+            hide_index=True,
+            use_container_width=True
+        )
+        
+        # Add a file selector for downloading previous exports
+        selected_file = st.selectbox("Select a file to download:", csv_files)
+        if selected_file:
+            st.download_button(
+                label="Download Selected File",
+                data=open(selected_file, 'rb').read(),
+                file_name=selected_file,
+                mime='text/csv'
+            )
+    else:
+        st.info("No previous exports found.")

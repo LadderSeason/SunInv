@@ -84,6 +84,14 @@ class InventoryManager:
         """Get inventory value comparison between current year and previous year."""
         return self.db.get_year_comparison()
         
-    def export_inventory_csv(self, file_path="inventory_export.csv"):
-        """Export the complete inventory to a CSV file."""
-        return self.db.export_inventory_to_csv(file_path)
+    def export_inventory_csv(self, file_path="inventory_export.csv", start_date=None, end_date=None, filter_field="add_date"):
+        """
+        Export inventory to a CSV file with optional date range filtering.
+        
+        Parameters:
+        - file_path: Path where the CSV will be saved
+        - start_date: Optional start date for filtering (format: YYYY-MM-DD)
+        - end_date: Optional end date for filtering (format: YYYY-MM-DD)
+        - filter_field: Field to apply date filtering on ('add_date' or 'last_updated')
+        """
+        return self.db.export_inventory_to_csv(file_path, start_date, end_date, filter_field)
