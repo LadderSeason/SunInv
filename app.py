@@ -26,10 +26,16 @@ if page == "Inventory":
     tab1, tab2 = st.tabs(["View/Search Inventory", "Add/Import Inventory"])
     
     with tab1:
-        # Search and Display
+        # Search and Display with real-time search-as-you-type
         col1, col2 = st.columns([3, 1])
         with col1:
-            search_term = st.text_input("Search inventory (Item #, Description, or Barcode)")
+            st.write("### Search Inventory")
+            search_term = st.text_input("Search by item #, description, barcode, or EAN",
+                                      placeholder="Start typing to search...",
+                                      key="inventory_search")
+            
+            if search_term:
+                st.write(f"Searching for: '{search_term}'")
         
         with col2:
             if st.button("Export Inventory to CSV"):
@@ -44,7 +50,15 @@ if page == "Inventory":
                     mime='text/csv'
                 )
         
-        inventory_data = inventory_manager.search_inventory(search_term)
+        # Use the universal search that searches across all fields
+        inventory_data = inventory_manager.search_inventory_universal(search_term)
+        
+        # Show result count
+        if search_term:
+            if not inventory_data.empty:
+                st.write(f"Found {len(inventory_data)} items matching your search")
+            else:
+                st.warning("No items found matching your search term")
         
         st.dataframe(
             inventory_data,
@@ -77,58 +91,82 @@ if page == "Inventory":
         new_qty = 0
         item_to_update = ""
         
-        # Create a layout with 4 columns
-        col1, col2, col3, col4 = st.columns([2, 1, 1, 1])
+        # Create a layout with 3 columns (simplified)
+        col1, col2, col3 = st.columns([2, 1, 1])
         
-        # First column: Barcode/UPC field with focus
+        # First column: Combined search field that works with both barcode and item number
         with col1:
-            barcode = st.text_input("Barcode/UPC", key="update_barcode", 
-                                  placeholder="Scan or enter barcode")
+            search_input = st.text_input("Scan barcode or enter item #/description", 
+                                       key="quick_update_search", 
+                                       placeholder="Scan barcode or start typing to search...")
         
-        # If barcode is entered, try to find the item
-        if barcode:
-            barcode_item = inventory_manager.lookup_barcode(barcode)
-            if not barcode_item.empty:
-                item_to_update = barcode_item['item_number'].iloc[0]
-                item_data = barcode_item
-                current_qty = int(item_data['quantity'].iloc[0]) if not pd.isna(item_data['quantity'].iloc[0]) else 0
-                with col3:
-                    st.text(f"Item: {item_data['item_number'].iloc[0]}")
-                    st.text(f"Current: {current_qty}")
-            else:
-                with col3:
-                    st.error("Item not found")
-                item_to_update = ""
-        else:
-            # If no barcode, allow manual item entry
-            with col2:
-                item_to_update = st.text_input("Item Number", key="update_item_number")
+        # Process the search input - this will handle any type of input (barcode, item #, description)
+        search_results = None
+        if search_input:
+            # First try barcode lookup (exact match)
+            barcode_result = inventory_manager.lookup_barcode(search_input)
             
-            if item_to_update:
-                item_data = inventory_manager.search_inventory(item_to_update)
-                if not item_data.empty:
-                    current_qty = int(item_data['quantity'].iloc[0]) if not pd.isna(item_data['quantity'].iloc[0]) else 0
-                    with col3:
-                        st.text(f"Current: {current_qty}")
+            if not barcode_result.empty:
+                # If barcode found, use that result
+                search_results = barcode_result
+                st.success(f"Barcode matched: {search_results['description'].iloc[0]}")
+            else:
+                # Otherwise, try universal search
+                search_results = inventory_manager.search_inventory_universal(search_input)
+                
+                if not search_results.empty:
+                    if len(search_results) == 1:
+                        # Single result found
+                        st.success(f"Item found: {search_results['description'].iloc[0]}")
+                    else:
+                        # Multiple results - show a compact selector
+                        st.write(f"Found {len(search_results)} matching items:")
+                        selected_item = st.selectbox(
+                            "Select item:",
+                            search_results['item_number'].tolist(),
+                            format_func=lambda x: f"{x} - {search_results[search_results['item_number'] == x]['description'].iloc[0][:40]}...",
+                            key="quick_update_select"
+                        )
+                        search_results = search_results[search_results['item_number'] == selected_item]
+                        st.success(f"Selected: {search_results['description'].iloc[0]}")
         
-        # Quantity field always shown in the third column
-        with col3:
-            new_qty = st.number_input("New Quantity", min_value=0, 
-                                    value=current_qty, 
-                                    key="new_quantity")
+        # If we have valid search results, display the quantity update UI
+        if search_results is not None and not search_results.empty:
+            item_to_update = search_results['item_number'].iloc[0]
+            item_data = search_results
+            current_qty = int(item_data['quantity'].iloc[0]) if not pd.isna(item_data['quantity'].iloc[0]) else 0
+            
+            # Display item details
+            details_col1, details_col2 = st.columns(2)
+            with details_col1:
+                st.write(f"**Item #:** {item_data['item_number'].iloc[0]}")
+                st.write(f"**Current Qty:** {current_qty} {item_data['unit'].iloc[0]}")
+            
+            with details_col2:
+                if not pd.isna(item_data['ean'].iloc[0]) and item_data['ean'].iloc[0]:
+                    st.write(f"**EAN:** {item_data['ean'].iloc[0]}")
+                if not pd.isna(item_data['upc'].iloc[0]) and item_data['upc'].iloc[0]:
+                    st.write(f"**UPC:** {item_data['upc'].iloc[0]}")
+            
+            # Quantity input and update button
+            update_col1, update_col2 = st.columns([1, 2])
+            with update_col1:
+                new_qty = st.number_input("New Quantity", min_value=0, 
+                                        value=current_qty, 
+                                        key="quick_new_quantity")
+            
+            with update_col2:
+                update_button = st.button("Update Quantity", key="quick_update_btn")
+                if update_button:
+                    try:
+                        inventory_manager.update_item_quantity(item_to_update, new_qty)
+                        st.success(f"Added {item_to_update} to counting table with quantity {new_qty}")
+                        st.info("Go to the Counting page to review and finalize this change")
+                    except Exception as e:
+                        st.error(f"Error updating quantity: {str(e)}")
         
-        # Update button in the fourth column
-        with col4:
-            update_button = st.button("Update Quantity")
-            if update_button and item_to_update and not item_data.empty:
-                try:
-                    inventory_manager.update_item_quantity(item_to_update, new_qty)
-                    st.success(f"Added {item_to_update} to counting table with quantity {new_qty}")
-                    st.info("Go to the Counting page to review and finalize this change")
-                except Exception as e:
-                    st.error(f"Error updating quantity: {str(e)}")
-            elif update_button:
-                st.error("Item not found")
+        elif search_input:  # Only show if search was attempted
+            st.warning("No matching items found. Try a different search term.")
     
     with tab2:
         import_option = st.radio("Choose import method:", ["CSV File Upload", "Direct Data Paste"])
@@ -167,30 +205,45 @@ elif page == "Counting":
         col1, col2 = st.columns(2)
         
         with col1:
-            # Universal search across all fields
+            # Universal search across all fields - real-time search as you type
+            st.write("### Search Items")
             search_term = st.text_input("Search by item #, description, barcode, or EAN", 
-                                        placeholder="Enter any part of item #, description, barcode or EAN...")
+                                       placeholder="Start typing to search...",
+                                       key="universal_search")
             
-            if search_term:
-                # Search across all fields simultaneously
-                search_results = inventory_manager.search_inventory_universal(search_term)
+            # Always display search results container, it will be empty if no search term
+            search_container = st.container()
+            
+            # Load items - empty search returns all items
+            search_results = inventory_manager.search_inventory_universal(search_term)
+            
+            with search_container:
+                if search_term:  # Only show "searching for" message if there's a search term
+                    st.write(f"Searching for: '{search_term}'")
                 
                 if not search_results.empty:
                     if len(search_results) == 1:
                         # If only one result, show it directly
                         item = search_results
-                        st.write("Item found:", item['description'].iloc[0])
-                        st.write(f"Item #: {item['item_number'].iloc[0]}")
-                        st.write(f"Current Quantity: {item['quantity'].iloc[0]}")
-                        st.write(f"Unit: {item['unit'].iloc[0]}")
-                        if not pd.isna(item['ean'].iloc[0]) and item['ean'].iloc[0]:
-                            st.write(f"EAN: {item['ean'].iloc[0]}")
-                        if not pd.isna(item['upc'].iloc[0]) and item['upc'].iloc[0]:
-                            st.write(f"UPC: {item['upc'].iloc[0]}")
+                        st.success(f"Item found: {item['description'].iloc[0]}")
                         
+                        # Display item details in a formatted box
+                        details_col1, details_col2 = st.columns(2)
+                        with details_col1:
+                            st.write(f"**Item #:** {item['item_number'].iloc[0]}")
+                            st.write(f"**Current Quantity:** {item['quantity'].iloc[0]}")
+                            st.write(f"**Unit:** {item['unit'].iloc[0]}")
+                        with details_col2:
+                            if not pd.isna(item['ean'].iloc[0]) and item['ean'].iloc[0]:
+                                st.write(f"**EAN:** {item['ean'].iloc[0]}")
+                            if not pd.isna(item['upc'].iloc[0]) and item['upc'].iloc[0]:
+                                st.write(f"**UPC:** {item['upc'].iloc[0]}")
+                        
+                        st.write("---")
                         new_quantity = st.number_input("Enter new quantity", min_value=0, 
-                                            value=int(item['quantity'].iloc[0]) if not pd.isna(item['quantity'].iloc[0]) else 0)
-                        if st.button("Add to Counting Table"):
+                                            value=int(item['quantity'].iloc[0]) if not pd.isna(item['quantity'].iloc[0]) else 0,
+                                            key="single_item_qty")
+                        if st.button("Add to Counting Table", key="add_single_item"):
                             try:
                                 inventory_manager.add_to_counting(item['item_number'].iloc[0], new_quantity)
                                 st.success("Item added to counting table")
@@ -200,31 +253,44 @@ elif page == "Counting":
                         # If multiple results, let user select one
                         st.write(f"Found {len(search_results)} matching items:")
                         
-                        # Create a compact display of search results
-                        selection_df = search_results[['item_number', 'description', 'quantity']]
-                        st.dataframe(selection_df, hide_index=True, use_container_width=True)
+                        # Create a compact display of search results with alternating row colors
+                        selection_df = search_results[['item_number', 'description', 'quantity', 'unit']]
+                        st.dataframe(selection_df, 
+                                     hide_index=True, 
+                                     use_container_width=True,
+                                     column_config={
+                                         "item_number": "Item Number",
+                                         "description": "Description",
+                                         "quantity": "Current Qty",
+                                         "unit": "Unit"
+                                     })
                         
                         # Let user select an item number from the results
-                        selected_item = st.selectbox("Select an item:", search_results['item_number'].tolist())
+                        selected_item = st.selectbox("Select an item:", 
+                                                    search_results['item_number'].tolist(),
+                                                    format_func=lambda x: f"{x} - {search_results[search_results['item_number'] == x]['description'].iloc[0][:40]}...",
+                                                    key="multi_item_select")
                         
                         if selected_item:
                             # Get the full item details
                             item = search_results[search_results['item_number'] == selected_item]
                             
-                            st.write("Selected item:", item['description'].iloc[0])
-                            st.write(f"Current Quantity: {item['quantity'].iloc[0]}")
-                            st.write(f"Unit: {item['unit'].iloc[0]}")
+                            st.write("---")
+                            st.write(f"**Selected:** {item['description'].iloc[0]}")
+                            st.write(f"**Current Quantity:** {item['quantity'].iloc[0]}")
+                            st.write(f"**Unit:** {item['unit'].iloc[0]}")
                             
                             new_quantity = st.number_input("Enter new quantity", min_value=0, 
-                                                value=int(item['quantity'].iloc[0]) if not pd.isna(item['quantity'].iloc[0]) else 0)
-                            if st.button("Add to Counting Table"):
+                                                value=int(item['quantity'].iloc[0]) if not pd.isna(item['quantity'].iloc[0]) else 0,
+                                                key="multi_item_qty")
+                            if st.button("Add to Counting Table", key="add_multi_item"):
                                 try:
                                     inventory_manager.add_to_counting(selected_item, new_quantity)
                                     st.success("Item added to counting table")
                                 except Exception as e:
                                     st.error(str(e))
-                else:
-                    st.error("No items found matching your search term")
+                elif search_term:  # Only show error if search term was entered
+                    st.warning("No items found matching your search term")
 
         with col2:
             st.subheader("Recent Counts (Not Yet Finalized)")
