@@ -5,7 +5,50 @@ from inventory_manager import InventoryManager
 from reports import ReportGenerator
 import io
 import os
+import time
 from datetime import datetime
+
+# Initialize session state variables for real-time search
+if 'last_search_time' not in st.session_state:
+    st.session_state.last_search_time = time.time()
+    
+if 'last_search_query' not in st.session_state:
+    st.session_state.last_search_query = ""
+    
+if 'debounce_time' not in st.session_state:
+    st.session_state.debounce_time = 0.3  # 300ms debounce
+
+# Function for "search as you type" behavior
+def search_as_you_type(search_term, key_prefix="default"):
+    """
+    Helper function to implement "search as you type" behavior in Streamlit.
+    Returns True if search should be performed, False otherwise.
+    """
+    # Initialize session state for this specific search input if not exists
+    if f"{key_prefix}_prev_search" not in st.session_state:
+        st.session_state[f"{key_prefix}_prev_search"] = ""
+    
+    # Always search on first load
+    if st.session_state[f"{key_prefix}_prev_search"] == "" and search_term != "":
+        st.session_state[f"{key_prefix}_prev_search"] = search_term
+        return True
+        
+    # If search term changed, do a real-time search
+    if st.session_state[f"{key_prefix}_prev_search"] != search_term:
+        # Update previous search term
+        st.session_state[f"{key_prefix}_prev_search"] = search_term
+        
+        # Get current time
+        current_time = time.time()
+        
+        # If it's been more than debounce_time since last search, perform search
+        if current_time - st.session_state.last_search_time > st.session_state.debounce_time:
+            st.session_state.last_search_time = current_time
+            st.session_state.last_search_query = search_term
+            return True
+            
+    # Don't perform search if the conditions above weren't met
+    return False
 
 # Initialize database and managers
 db = Database()
@@ -32,10 +75,18 @@ if page == "Inventory":
             st.write("### Search Inventory")
             search_term = st.text_input("Search by item #, description, barcode, or EAN",
                                       placeholder="Start typing to search...",
-                                      key="inventory_search")
+                                      key="inventory_search",
+                                      on_change=lambda: st.rerun())
+            
+            # Search as you type implementation - will automatically rerun on keypress
+            perform_search = search_as_you_type(search_term, key_prefix="inventory")
             
             if search_term:
                 st.write(f"Searching for: '{search_term}'")
+                
+                # Force rerun on each keypress until full search is performed
+                if not perform_search and time.time() - st.session_state.last_search_time < 2.0:
+                    st.rerun()
         
         with col2:
             if st.button("Export Inventory to CSV"):
@@ -98,7 +149,15 @@ if page == "Inventory":
         with col1:
             search_input = st.text_input("Scan barcode or enter item #/description", 
                                        key="quick_update_search", 
-                                       placeholder="Scan barcode or start typing to search...")
+                                       placeholder="Scan barcode or start typing to search...",
+                                       on_change=lambda: st.rerun())
+            
+            # Search as you type implementation - will automatically rerun on keypress
+            perform_search = search_as_you_type(search_input, key_prefix="quick_update")
+            
+            # Force rerun on each keypress until full search is performed
+            if search_input and not perform_search and time.time() - st.session_state.last_search_time < 2.0:
+                st.rerun()
         
         # Process the search input - this will handle any type of input (barcode, item #, description)
         search_results = None
@@ -209,8 +268,16 @@ elif page == "Counting":
             st.write("### Search Items")
             search_term = st.text_input("Search by item #, description, barcode, or EAN", 
                                        placeholder="Start typing to search...",
-                                       key="universal_search")
+                                       key="universal_search",
+                                       on_change=lambda: st.rerun())
             
+            # Search as you type implementation - will automatically rerun on keypress
+            perform_search = search_as_you_type(search_term, key_prefix="counting")
+            
+            # Force rerun on each keypress until full search is performed
+            if search_term and not perform_search and time.time() - st.session_state.last_search_time < 2.0:
+                st.rerun()
+                
             # Always display search results container, it will be empty if no search term
             search_container = st.container()
             
