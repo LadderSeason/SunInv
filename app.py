@@ -283,6 +283,102 @@ elif page == "Counting":
         )
     
     with tab2:
+        st.subheader("Auto Count (Scan = Count 1)")
+        
+        # Create a container for auto count search
+        auto_count_container = st.container()
+        
+        # Information message about Auto Count
+        st.info("In this mode, items are automatically counted as quantity 1 when scanned. Each scan adds 1 to the counting table.")
+        
+        # Create a single column for the barcode/search input
+        with auto_count_container:
+            auto_scan_input = st.text_input(
+                "Scan barcode or enter search term", 
+                key="auto_scan_input",
+                placeholder="Scan barcode or type search term and press Enter...",
+                help="Items will be automatically counted as 1 when a barcode is scanned or search term is entered"
+            )
+        
+        # Process the auto counting when input is provided
+        if auto_scan_input:
+            # Search for the item
+            search_results = inventory_manager.search_inventory_universal(auto_scan_input)
+            
+            if not search_results.empty:
+                if len(search_results) == 1:
+                    # If only one result, automatically count it as 1
+                    item = search_results
+                    item_number = item['item_number'].iloc[0]
+                    description = item['description'].iloc[0]
+                    
+                    try:
+                        # Add the item to counting with quantity 1
+                        inventory_manager.add_to_counting(item_number, 1)
+                        
+                        # Show success message
+                        st.success(f"Added: {item_number} - {description} with quantity 1")
+                        
+                        # Clear the input field for the next scan by using a rerun
+                        # This empties the field for the next scan
+                        st.session_state.auto_scan_input = ""
+                        st.rerun()
+                    except Exception as e:
+                        st.error(str(e))
+                else:
+                    # If multiple items found, let user select one
+                    st.write(f"Found {len(search_results)} matching items. Please select one:")
+                    
+                    # Create a compact display of search results
+                    selection_df = search_results[['item_number', 'description', 'quantity']]
+                    st.dataframe(selection_df, hide_index=True, use_container_width=True)
+                    
+                    # Let user select an item number from the results
+                    col1, col2 = st.columns([3, 1])
+                    with col1:
+                        selected_item = st.selectbox("Select an item:", search_results['item_number'].tolist(), key="auto_count_select")
+                    
+                    with col2:
+                        st.write("")  # Space for alignment
+                        st.write("")  # Space for alignment
+                        if st.button("Count as 1", key="auto_count_button"):
+                            if selected_item:
+                                # Get the item details
+                                item = search_results[search_results['item_number'] == selected_item]
+                                description = item['description'].iloc[0]
+                                
+                                try:
+                                    # Add to counting with quantity 1
+                                    inventory_manager.add_to_counting(selected_item, 1)
+                                    
+                                    # Show success message
+                                    st.success(f"Added: {selected_item} - {description} with quantity 1")
+                                    
+                                    # Clear the input field for the next scan
+                                    st.session_state.auto_scan_input = ""
+                                    st.rerun()
+                                except Exception as e:
+                                    st.error(str(e))
+            else:
+                st.error("No items found matching your search term or barcode")
+        
+        # Display recent counts below the search area
+        st.subheader("Recent Auto Counts (Not Yet Finalized)")
+        counting_data = inventory_manager.get_counting_not_finalized()
+        st.dataframe(
+            counting_data,
+            column_config={
+                "count_date": "Count Date",
+                "item_number": "Item Number",
+                "description": "Description",
+                "quantity": "New Quantity",
+                "current_quantity": "Current Inventory Qty"
+            },
+            hide_index=True,
+            use_container_width=True
+        )
+    
+    with tab3:
         st.subheader("Finalize Inventory Counting")
         
         counting_data = inventory_manager.get_counting_not_finalized()
