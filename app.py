@@ -161,7 +161,7 @@ if page == "Inventory":
 elif page == "Counting":
     st.title("Inventory Counting")
     
-    tab1, tab2 = st.tabs(["Scan & Count", "Review & Finalize"])
+    tab1, tab2, tab3 = st.tabs(["Scan & Count", "Auto Count", "Review & Finalize"])
     
     with tab1:
         # Top section with search, count entry, and submit button all in one row
