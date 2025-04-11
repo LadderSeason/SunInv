@@ -1,4 +1,5 @@
 import streamlit as st
+import streamlit.components.v1 as components
 import pandas as pd
 from database import Database
 from inventory_manager import InventoryManager
@@ -299,6 +300,30 @@ elif page == "Counting":
             st.success(f"Added: {st.session_state.last_scanned_item} - {st.session_state.last_scanned_description} with quantity 1")
             # Reset the success flag for next scan
             st.session_state.scan_success = False
+        
+        # Add JavaScript to auto-focus the input field
+        autofocus_js = """
+        <script>
+        // Auto-focus function that targets the auto_scan_input text field
+        function autofocusInput() {
+            // Wait a moment for the DOM to be ready
+            setTimeout(function() {
+                // Target the input field by its data-testid attribute
+                const inputElement = document.querySelector('input[aria-label="Scan barcode or enter search term"]');
+                if (inputElement) {
+                    inputElement.focus();
+                    console.log("Auto-focused input field");
+                } else {
+                    console.log("Input field not found");
+                }
+            }, 500);
+        }
+        
+        // Run the auto-focus function when page loads
+        autofocusInput();
+        </script>
+        """
+        components.html(autofocus_js, height=0)
         
         # Create a form for the barcode/search input
         with st.form(key="auto_count_form", clear_on_submit=True):
