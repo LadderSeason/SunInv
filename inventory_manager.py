@@ -24,10 +24,10 @@ class InventoryManager:
         except Exception as e:
             raise Exception(f"Error updating quantity: {str(e)}")
             
-    def add_to_counting(self, item_number, quantity):
+    def add_to_counting(self, item_number, quantity, accumulate=False):
         try:
             quantity = int(quantity)
-            self.db.add_to_counting(item_number, quantity)
+            self.db.add_to_counting(item_number, quantity, accumulate)
             return True
         except ValueError:
             raise Exception("Quantity must be a valid number")

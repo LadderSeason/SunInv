@@ -136,20 +136,29 @@ class Database:
         
         self.conn.commit()
 
-    def add_to_counting(self, item_number, quantity):
+    def add_to_counting(self, item_number, quantity, accumulate=False):
         # Check if item already exists in counting table and not finalized
         existing = self.conn.execute('''
-            SELECT id FROM counting 
+            SELECT id, quantity FROM counting 
             WHERE item_number = ? AND finalized = 0
         ''', (item_number,)).fetchone()
         
         if existing:
-            # Update existing record
-            self.conn.execute('''
-                UPDATE counting 
-                SET quantity = ?, count_date = ?
-                WHERE item_number = ? AND finalized = 0
-            ''', (quantity, datetime.now(), item_number))
+            if accumulate:
+                # Add to the existing quantity instead of replacing it
+                new_quantity = existing[1] + quantity
+                self.conn.execute('''
+                    UPDATE counting 
+                    SET quantity = ?, count_date = ?
+                    WHERE item_number = ? AND finalized = 0
+                ''', (new_quantity, datetime.now(), item_number))
+            else:
+                # Update existing record (replace quantity)
+                self.conn.execute('''
+                    UPDATE counting 
+                    SET quantity = ?, count_date = ?
+                    WHERE item_number = ? AND finalized = 0
+                ''', (quantity, datetime.now(), item_number))
         else:
             # Insert new record
             self.conn.execute('''

@@ -325,8 +325,8 @@ elif page == "Counting":
                     description = item['description'].iloc[0]
                     
                     try:
-                        # Add the item to counting with quantity 1
-                        inventory_manager.add_to_counting(item_number, 1)
+                        # Add the item to counting with quantity 1, accumulating with existing counts
+                        inventory_manager.add_to_counting(item_number, 1, accumulate=True)
                         
                         # Store success information in session state
                         st.session_state.scan_success = True
@@ -360,8 +360,8 @@ elif page == "Counting":
                                 description = item['description'].iloc[0]
                                 
                                 try:
-                                    # Add to counting with quantity 1
-                                    inventory_manager.add_to_counting(selected_item, 1)
+                                    # Add to counting with quantity 1, accumulating with existing counts
+                                    inventory_manager.add_to_counting(selected_item, 1, accumulate=True)
                                     
                                     # Store success information in session state
                                     st.session_state.scan_success = True
