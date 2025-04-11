@@ -310,7 +310,7 @@ elif page == "Counting":
             )
             
             # Hidden submit button that will be triggered by Enter key
-            submitted = st.form_submit_button("Submit", type="primary", use_container_width=True, label_visibility="collapsed")
+            submitted = st.form_submit_button("Submit", type="primary", use_container_width=True)
         
         # Process the auto counting when form is submitted
         if submitted and auto_scan_input:
