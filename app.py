@@ -285,23 +285,35 @@ elif page == "Counting":
     with tab2:
         st.subheader("Auto Count (Scan = Count 1)")
         
-        # Create a container for auto count search
-        auto_count_container = st.container()
+        # Initialize session state for auto counting
+        if 'scan_success' not in st.session_state:
+            st.session_state.scan_success = False
+            st.session_state.last_scanned_item = None
+            st.session_state.last_scanned_description = None
         
         # Information message about Auto Count
         st.info("In this mode, items are automatically counted as quantity 1 when scanned. Each scan adds 1 to the counting table.")
         
-        # Create a single column for the barcode/search input
-        with auto_count_container:
+        # Show success message if we just processed a scan
+        if st.session_state.scan_success:
+            st.success(f"Added: {st.session_state.last_scanned_item} - {st.session_state.last_scanned_description} with quantity 1")
+            # Reset the success flag for next scan
+            st.session_state.scan_success = False
+        
+        # Create a form for the barcode/search input
+        with st.form(key="auto_count_form", clear_on_submit=True):
             auto_scan_input = st.text_input(
                 "Scan barcode or enter search term", 
                 key="auto_scan_input",
                 placeholder="Scan barcode or type search term and press Enter...",
                 help="Items will be automatically counted as 1 when a barcode is scanned or search term is entered"
             )
+            
+            # Hidden submit button that will be triggered by Enter key
+            submitted = st.form_submit_button("Submit", type="primary", use_container_width=True, label_visibility="collapsed")
         
-        # Process the auto counting when input is provided
-        if auto_scan_input:
+        # Process the auto counting when form is submitted
+        if submitted and auto_scan_input:
             # Search for the item
             search_results = inventory_manager.search_inventory_universal(auto_scan_input)
             
@@ -316,12 +328,12 @@ elif page == "Counting":
                         # Add the item to counting with quantity 1
                         inventory_manager.add_to_counting(item_number, 1)
                         
-                        # Show success message
-                        st.success(f"Added: {item_number} - {description} with quantity 1")
+                        # Store success information in session state
+                        st.session_state.scan_success = True
+                        st.session_state.last_scanned_item = item_number
+                        st.session_state.last_scanned_description = description
                         
-                        # Clear the input field for the next scan by using a rerun
-                        # This empties the field for the next scan
-                        st.session_state.auto_scan_input = ""
+                        # Rerun to clear input and show success message
                         st.rerun()
                     except Exception as e:
                         st.error(str(e))
@@ -351,11 +363,12 @@ elif page == "Counting":
                                     # Add to counting with quantity 1
                                     inventory_manager.add_to_counting(selected_item, 1)
                                     
-                                    # Show success message
-                                    st.success(f"Added: {selected_item} - {description} with quantity 1")
+                                    # Store success information in session state
+                                    st.session_state.scan_success = True
+                                    st.session_state.last_scanned_item = selected_item
+                                    st.session_state.last_scanned_description = description
                                     
-                                    # Clear the input field for the next scan
-                                    st.session_state.auto_scan_input = ""
+                                    # Rerun to show success message
                                     st.rerun()
                                 except Exception as e:
                                     st.error(str(e))
